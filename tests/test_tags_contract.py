@@ -154,6 +154,10 @@ def fake_prefetch(tmp_path, monkeypatch):
                 return datetime(2020, 1, 2, 3, 4, 5)
             return None
 
+        def get_last_run_time_as_integer(self, index):
+            assert index == 0
+            return 132224078450000000
+
         def close(self):
             pass
 

@@ -27,6 +27,21 @@ def assert_native_documents(documents, mode):
 
 def run_extra_cases(client, transport, new_index, stored_documents, document_id):
     artifact = runpy.run_path(str(Path(__file__).with_name("artifact_fixture.py")))
+    # Exact duplicates and 100 ns differences must both survive indexing.
+    with TemporaryDirectory() as directory:
+        ticks = 130968655538095417
+        source = artifact["create_timestamp_artifact"](
+            Path(directory), [ticks + 1, 0, ticks, ticks]
+        )
+        records = prefetch2json(str(source))
+    assert [r["windows"]["prefetch"]["timestamp_index"] for r in records] == [0, 2, 3]
+    assert len({document_id(record) for record in records}) == 3
+    index = new_index("execution-slots")
+    assert transport.bulk_indice(records, index) == (3, [])
+    assert stored_documents(client, index) == {
+        document_id(record): record for record in records
+    }
+
     with TemporaryDirectory() as directory:
         source = artifact["create_artifact"](Path(directory))
         documents = prefetch2json(str(source), timeline_mode=True)

@@ -16,7 +16,7 @@ FIXTURE = runpy.run_path(
 )["create_timestamp_artifact"]
 VALID = 130968655538095417
 INVALID = 2**64 - 1
-TIMES = ["2016-01-10T02:12:33.809541Z", "2016-01-10T02:12:34.809541Z"]
+TIMES = ["2016-01-10T02:12:33.8095417Z", "2016-01-10T02:12:34.8095417Z"]
 
 
 def volumes(record, timeline):

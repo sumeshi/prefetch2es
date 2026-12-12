@@ -25,10 +25,18 @@ def normalize_tags(tags: Union[str, Sequence[str], None]) -> List[str]:
     return build_tags(tags, "prefetch")
 
 
-def safe_last_run_times(
+def _format_filetime(value: datetime, ticks: int) -> str:
+    # pyscca validates the calendar date, but datetime drops the 100 ns digit.
+    # Preserve the native representation of a zero volume creation time.
+    if ticks == 0:
+        return FILETIME_ZERO.isoformat() + "Z"
+    return f"{value.isoformat(timespec='seconds')}.{ticks % 10_000_000:07d}Z"
+
+
+def _last_run_slots(
     p: pyscca.file, diagnostics: List[dict] | None = None
-) -> List[str]:
-    """Read available last-run timestamps without trusting run_count."""
+) -> List[tuple[int, str]]:
+    """Keep physical slot numbers even when earlier slots are empty or corrupt."""
     times = []
     for i in range(8):
         try:
@@ -49,10 +57,19 @@ def safe_last_run_times(
                 pass
             diagnostics.append(diagnostic)
             continue
-        if value is None or value == FILETIME_ZERO:
+        if value is None:
             continue
-        times.append(f"{value}Z".replace(" ", "T"))
+        ticks = p.get_last_run_time_as_integer(i)
+        if ticks:
+            times.append((i, _format_filetime(value, ticks)))
     return times
+
+
+def safe_last_run_times(
+    p: pyscca.file, diagnostics: List[dict] | None = None
+) -> List[str]:
+    """Read available last-run timestamps without trusting run_count."""
+    return [timestamp for _, timestamp in _last_run_slots(p, diagnostics)]
 
 
 def _normalize_unicode(value, diagnostics, source_file, field=""):
@@ -120,10 +137,12 @@ def _prepare_metrics(p, diagnostics, source_file):
             "metric_index",
             index,
         )
+        # v17 (XP and Server 2003) has no file reference field.
+        reference = metric.file_reference
         metrics.append(
             {
                 "filename": filename,
-                "file_reference": hex(metric.file_reference).upper(),
+                "file_reference": None if reference is None else hex(reference).upper(),
             }
         )
     return metrics
@@ -134,7 +153,9 @@ def _prepare_volumes(p, diagnostics, source_file):
     volumes = []
     for index, volume in enumerate(p.volumes):
         try:
-            creation_time = f"{volume.get_creation_time()}Z".replace(" ", "T")
+            creation_time = _format_filetime(
+                volume.get_creation_time(), volume.get_creation_time_as_integer()
+            )
         except (ValueError, OverflowError) as error:
             creation_time = None
             diagnostic = {
@@ -234,11 +255,11 @@ def process_prefetch_file_timeline(
             # Parse tags from comma-separated string
             base_tags = normalize_tags(tags)
             diagnostics = []
-            last_exec_times = safe_last_run_times(p, diagnostics)
+            slots = _last_run_slots(p, diagnostics)
             for diagnostic in diagnostics:
                 diagnostic["source_file"] = str(filepath)
 
-            if not last_exec_times:
+            if not slots:
                 if diagnostics:
                     raise PartialExtractionError(diagnostics, records=[])
                 return []
@@ -268,7 +289,7 @@ def process_prefetch_file_timeline(
                 diagnostic["source_file"] = display_source
 
             timeline_records = []
-            for exec_time in last_exec_times:
+            for timestamp_index, exec_time in slots:
                 timeline_records.append(
                     {
                         "@timestamp": exec_time,
@@ -288,6 +309,7 @@ def process_prefetch_file_timeline(
                         "windows": {
                             "prefetch": {
                                 "exec_count": exec_count,
+                                "timestamp_index": timestamp_index,
                                 "hash": {"prefetch": prefetch_hash},
                                 "format_version": format_version,
                                 "volumes": [volume.copy() for volume in volumes],

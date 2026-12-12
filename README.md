@@ -174,8 +174,9 @@ TLS verification is enabled by default. For a private CA, use
 `ca_certs="/path/to/ca.pem"` in Python.
 
 If a Bulk response rejects individual documents with status 429, only those
-documents are retried, after 1, 2 and 4 seconds. Permanent errors and exhausted
-retries stop the import. Documents already indexed remain in Elasticsearch.
+documents are retried, after 1, 2 and 4 seconds. A permanent error or exhausted
+retries stop the import before the next chunk is sent, even within one input
+batch. Documents already indexed remain in Elasticsearch.
 
 With `--multiprocess`, results stay in input order. If a worker exits
 unexpectedly, the command fails and preserves any previous JSON output.
@@ -224,6 +225,18 @@ $ prefetch2json /path/to/your/file.pf --timeline --tags="WORKSTATION-01,FINANCE"
 
 Standard mode (`--no-timeline`) creates one record per Prefetch file.
 Timeline mode (default) creates one record per recorded execution timestamp.
+The zero-based `windows.prefetch.timestamp_index` identifies the original
+last-run slot, even when earlier slots are empty or unreadable. This keeps
+events with identical timestamps distinct in Elasticsearch.
+
+Execution and nonzero volume creation times preserve all seven fractional
+digits of Windows FILETIME (100 ns). Elasticsearch's default `date` mapping
+stores milliseconds for queries. The full timestamp remains in `_source`.
+These changes affect content-based document IDs. Use a fresh index when
+reprocessing previously imported Prefetch files to avoid duplicate events.
+
+Windows XP and Server 2003 (format 17) omit file references in their
+metrics. Both modes report these references as `null` and retain filenames.
 
 ```bash
 $ prefetch2es /path/to/your/file.pf --timeline --index=prefetch-timeline
@@ -246,14 +259,14 @@ $ prefetch2es /path/to/your/file.pf --timeline --index=prefetch-timeline
     ],
     "exec_count": 55,
     "last_exec_times": [
-      "2016-01-12T20:07:03.981069Z",
-      "2016-01-10T02:29:02.788726Z",
-      "2016-01-04T23:27:28.405869Z",
-      "2016-01-04T23:27:28.726891Z",
-      "2016-01-04T18:38:10.935655Z",
-      "2016-01-04T18:38:11.344163Z",
-      "2015-12-31T21:42:29.667018Z",
-      "2015-12-17T22:34:21.579861Z"
+      "2016-01-12T20:07:03.9810694Z",
+      "2016-01-10T02:29:02.7887265Z",
+      "2016-01-04T23:27:28.4058698Z",
+      "2016-01-04T23:27:28.7268912Z",
+      "2016-01-04T18:38:10.9356554Z",
+      "2016-01-04T18:38:11.3441634Z",
+      "2015-12-31T21:42:29.6670183Z",
+      "2015-12-17T22:34:21.5798615Z"
     ],
     "format_version": 30,
     "prefetch_hash": "D269B812",
@@ -282,12 +295,12 @@ $ prefetch2es /path/to/your/file.pf --timeline --index=prefetch-timeline
     "volumes": [
       {
         "path": "\\VOLUME{01d12173f395296c-66f451bc}",
-        "creation_time": "2015-11-17T20:10:06.204964Z",
+        "creation_time": "2015-11-17T20:10:06.2049644Z",
         "serial_number": "66F451BC"
       },
       {
         "path": "\\VOLUME{01d1217a9c4c6779-8c9f49ec}",
-        "creation_time": "2015-11-17T20:57:46.243468Z",
+        "creation_time": "2015-11-17T20:57:46.2434681Z",
         "serial_number": "8C9F49EC"
       }
     ],
@@ -305,7 +318,7 @@ $ prefetch2es /path/to/your/file.pf --timeline --index=prefetch-timeline
 ```json
 [
   {
-    "@timestamp": "2016-01-12T20:07:03.981069Z",
+    "@timestamp": "2016-01-12T20:07:03.9810694Z",
     "event": {
       "action": "prefetch-executed",
       "category": [
@@ -321,11 +334,12 @@ $ prefetch2es /path/to/your/file.pf --timeline --index=prefetch-timeline
     },
     "process": {
       "name": "CMD.EXE",
-      "start": "2016-01-12T20:07:03.981069Z"
+      "start": "2016-01-12T20:07:03.9810694Z"
     },
     "windows": {
       "prefetch": {
         "exec_count": 55,
+        "timestamp_index": 0,
         "hash": {
           "prefetch": "D269B812"
         },
@@ -333,12 +347,12 @@ $ prefetch2es /path/to/your/file.pf --timeline --index=prefetch-timeline
         "volumes": [
           {
             "path": "\\VOLUME{01d12173f395296c-66f451bc}",
-            "creation_time": "2015-11-17T20:10:06.204964Z",
+            "creation_time": "2015-11-17T20:10:06.2049644Z",
             "serial_number": "66F451BC"
           },
           {
             "path": "\\VOLUME{01d1217a9c4c6779-8c9f49ec}",
-            "creation_time": "2015-11-17T20:57:46.243468Z",
+            "creation_time": "2015-11-17T20:57:46.2434681Z",
             "serial_number": "8C9F49EC"
           }
         ],

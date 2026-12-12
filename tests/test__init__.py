@@ -17,7 +17,7 @@ def calc_md5(path: Path) -> str:
 
 
 def assert_content(path: str, count: int, digest: str, timeline: bool = False) -> None:
-    # Verified against the committed presenter with the MD5-checked samples.
+    # Checked against the MD5-verified samples and their integer FILETIME slots.
     # JSON object key order is not part of the record contract.
     records = json.loads(Path(path).read_bytes())
     assert len(records) == count
@@ -34,8 +34,8 @@ def assert_content(path: str, count: int, digest: str, timeline: bool = False) -
     assert sha256(canonical).hexdigest() == digest
 
 
-NORMAL_DIGEST = '5c390eaede713c89f0fed925dd183ea19c8bf12258dde4d6a653d6fc8f04c615'
-TIMELINE_DIGEST = 'd7c73eb02fba664788359215d0700ab98a687c0e83a270a968d9b1e485f32696'
+NORMAL_DIGEST = 'e6e50864e2b9fae2386108cc46d6f30b200601013b9c932db43b1eb7e6d42d93'
+TIMELINE_DIGEST = '59f6325d836f26333a71c731aefe4f73b67ee0202090663f0add8127cbeeae8f'
 
 
 # command-line test cases

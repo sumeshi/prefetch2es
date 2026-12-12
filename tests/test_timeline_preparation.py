@@ -64,7 +64,9 @@ def test_native_metadata_is_read_once_for_multiple_execution_times(monkeypatch):
         assert calls[f"file.{name}"] == 1
     for name in ("filename", "file_reference"):
         assert calls[f"metric.{name}"] == len(prefetch["metrics"])
-    for name in ("device_path", "get_creation_time", "serial_number"):
+    for name in (
+        "device_path", "get_creation_time", "get_creation_time_as_integer", "serial_number"
+    ):
         assert calls[f"volume.{name}"] == len(prefetch["volumes"])
     assert calls["file.close"] == 1
     assert parser.input_handle.closed
@@ -73,14 +75,14 @@ def test_native_metadata_is_read_once_for_multiple_execution_times(monkeypatch):
 @pytest.mark.parametrize(
     "option,expected",
     [
-        (0, "900d9e1bfce9ece4a107df869cabe5cd945d67e22129036eff75145ba13e6cc3"),
-        (orjson.OPT_INDENT_2, "eadac9e1bedcd9c3ddae848ac82987a82f2321cf7b1484d7adb92a9a7337d5bf"),
-        (orjson.OPT_SORT_KEYS, "d0566aa3e730e4c7caa25e59efdb2e8a4cddea88ffb01fc0d06f25a92c1cc957"),
+        (0, "739fc5a90cd96c4befe9c41ccd6e6d87822cc3c43c98438275cf1afe61f93c45"),
+        (orjson.OPT_INDENT_2, "e864b62f5cfd3dd64ec462876dafb4785a04fbf61b6c82de0007b53acac07782"),
+        (orjson.OPT_SORT_KEYS, "c92a14293076d84eb1b98d81bb9de47c16f663fcf0da54a599524af39490b897"),
     ],
 )
 def test_native_timeline_matches_preparation_baseline_bytes(option, expected):
-    # Captured from bd0144a before preparation changes, with only the fixture
-    # path replaced so the check is independent of checkout location and OS.
+    # Previous baseline updated only for integer FILETIMEs and slot numbers.
+    # Normalize the fixture path across checkout locations and operating systems.
     records = model.process_prefetch_file_timeline(
         FIXTURE, ["native", "日本語", "prefetch"]
     )
@@ -127,6 +129,10 @@ def test_empty_timeline_does_not_read_unused_metadata(tmp_path, monkeypatch, tim
             if times == "unavailable":
                 raise OSError("no timestamp slot")
             return model.FILETIME_ZERO if times == "zero" else None
+
+        def get_last_run_time_as_integer(self, index):
+            assert times == "zero"
+            return 0
 
         def __getattr__(self, name):
             pytest.fail(f"read unused metadata: {name}")

@@ -1,7 +1,9 @@
 """Native timestamp failures retain later slots and remain partial failures."""
 
 from datetime import datetime
+from hashlib import sha256
 import importlib
+import json
 from pathlib import Path
 import pickle
 import runpy
@@ -17,6 +19,48 @@ FIXTURE = runpy.run_path(
 )["create_timestamp_artifact"]
 VALID = 130968655538095417
 INVALID = 2**64 - 1
+
+
+@pytest.mark.parametrize("timeline", [False, True])
+def test_v17_missing_file_references_retain_execution_and_metrics(timeline):
+    directory = Path(__file__).resolve().parents[1] / ".github" / "fixtures"
+    metadata = json.loads((directory / "provenance-win2k3.json").read_text())
+    source = directory / metadata["fixture"]
+    assert sha256(source.read_bytes()).hexdigest() == metadata["source_sha256"]
+    (record,) = prefetch2json(str(source), timeline_mode=timeline)
+    data = record["windows"]["prefetch"] if timeline else record
+    assert data["format_version"] == 17
+    assert data["exec_count"] == 3
+    assert len(data["metrics"]) == 16
+    assert data["metrics"][0]["filename"].endswith(r"\SYSTEM32\NTDLL.DLL")
+    assert all(metric["file_reference"] is None for metric in data["metrics"])
+    expected = "2016-01-15T23:01:40.8750000Z"
+    if timeline:
+        assert record["@timestamp"] == record["process"]["start"] == expected
+        assert data["timestamp_index"] == 0
+    else:
+        assert record["last_exec_times"] == [expected]
+
+
+def test_filetime_precision_and_slot_identity_survive_gaps(tmp_path):
+    source = FIXTURE(
+        tmp_path, [VALID + 1, 0, VALID, 0, VALID, 1], volume_timestamps=[VALID + 2]
+    )
+    times = [
+        "2016-01-10T02:12:33.8095418Z",
+        "2016-01-10T02:12:33.8095417Z",
+        "2016-01-10T02:12:33.8095417Z",
+        "1601-01-01T00:00:00.0000001Z",
+    ]
+    (standard,) = prefetch2json(str(source), timeline_mode=False)
+    assert standard["last_exec_times"] == times
+    assert standard["volumes"][0]["creation_time"] == "2016-01-10T02:12:33.8095419Z"
+    records = prefetch2json(str(source), chunk_size=1)
+    assert [r["@timestamp"] for r in records] == times
+    assert [r["process"]["start"] for r in records] == times
+    metadata = [r["windows"]["prefetch"] for r in records]
+    assert [m["timestamp_index"] for m in metadata] == [0, 2, 4, 5]
+    assert all(m["volumes"] == standard["volumes"] for m in metadata)
 
 
 def test_timestamp_recovery_keeps_unsupported_slot_boundary():
@@ -37,8 +81,13 @@ def test_timestamp_recovery_keeps_unsupported_slot_boundary():
                 raise OSError("unsupported slot")
             pytest.fail("read beyond supported slots")
 
+        def get_last_run_time_as_integer(self, index):
+            return 133485408000000000 if index == 1 else 0
+
     diagnostics = []
-    assert model.safe_last_run_times(Parser(), diagnostics) == ["2024-01-01T00:00:00Z"]
+    assert model.safe_last_run_times(Parser(), diagnostics) == [
+        "2024-01-01T00:00:00.0000000Z"
+    ]
     assert calls == [0, 1, 2, 3, 4]
     assert [item["timestamp_index"] for item in diagnostics] == [0, 2]
     with pytest.raises(ValueError, match="invalid datetime"):
@@ -76,9 +125,14 @@ def test_native_direct_processor_exposes_recovered_records_and_raw_time(
         if timeline
         else error.records[0]["last_exec_times"]
     )
-    expected_second = "2016-01-10T02:12:34.809541Z"
-    expected_first = "2016-01-10T02:12:33.809541Z"
+    expected_second = "2016-01-10T02:12:34.8095417Z"
+    expected_first = "2016-01-10T02:12:33.8095417Z"
     assert actual == [expected_second if invalid_index == 0 else expected_first]
+    if timeline:
+        assert (
+            error.records[0]["windows"]["prefetch"]["timestamp_index"]
+            == 1 - invalid_index
+        )
     assert error.diagnostics == [
         {
             "source_file": str(source),

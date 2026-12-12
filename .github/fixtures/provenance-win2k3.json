@@ -1,0 +1,15 @@
+{
+  "fixture": "cmd-win2k3.bin",
+  "source_repository": "EricZimmerman/Prefetch",
+  "source_commit": "841212266356a9121a1c34ee538cbce2bb2b9cf3",
+  "source_path": "Prefetch.Test/TestFiles/Win2k3/CMD.EXE-087B4001.pf",
+  "source_url": "https://github.com/EricZimmerman/Prefetch/blob/841212266356a9121a1c34ee538cbce2bb2b9cf3/Prefetch.Test/TestFiles/Win2k3/CMD.EXE-087B4001.pf",
+  "source_git_blob_sha1": "74c3b723fb872512542fbde2a40482a292d7a7eb",
+  "source_sha256": "1ad8768dc22d960b935657f2019e8ae0027c5367e06b0eec2554a98ab80347e9",
+  "fixture_sha256": "1ad8768dc22d960b935657f2019e8ae0027c5367e06b0eec2554a98ab80347e9",
+  "license_file": "LICENSE-Prefetch.txt",
+  "license_source_url": "https://github.com/EricZimmerman/Prefetch/blob/841212266356a9121a1c34ee538cbce2bb2b9cf3/license",
+  "license_scope": "Root repository license supplied as attribution; no separate artifact-specific license notice was found.",
+  "changes": [],
+  "origin": "Unmodified Windows-captured Prefetch sample."
+}
