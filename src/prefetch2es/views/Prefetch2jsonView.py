@@ -1,8 +1,7 @@
 # coding: utf-8
-from argparse import BooleanOptionalAction
 import sys
-from multiprocessing import cpu_count
 
+from prefetch2es.models.MultiprocessingUtils import multiprocessing_message
 from prefetch2es.views.BaseView import BaseView
 from prefetch2es.models.Prefetch2es import get_prefetch_files
 from prefetch2es.presenters.Prefetch2jsonPresenter import Prefetch2jsonPresenter
@@ -16,32 +15,11 @@ class Prefetch2jsonView(BaseView):
         self.args = self.parser.parse_args()
 
     def define_options(self):
-        self.parser.add_argument(
-            "--format",
-            choices=("json", "jsonl", "ndjson"),
-            default="json",
-            help=(
-                "Output format (default: json). "
-                "JSONL/NDJSON writes one record per line."
-            ),
-        )
+        self._define_json_options()
         self.parser.add_argument(
             "prefetch_file",
             type=str,
             help="Input Windows Prefetch file (.pf) or directory.",
-        )
-        self.parser.add_argument(
-            "--output-file",
-            "-o",
-            type=str,
-            default="",
-            help="Output file path.",
-        )
-        self.parser.add_argument(
-            "--timeline",
-            action=BooleanOptionalAction,
-            default=True,
-            help="Use timeline records (default); --no-timeline selects Standard records.",
         )
 
     def run(self):
@@ -53,12 +31,7 @@ class Prefetch2jsonView(BaseView):
         view.log(f"Converting {self.args.prefetch_file}.", self.args.quiet)
 
         if self.args.multiprocess:
-            message = (
-                f"Multiprocessing enabled (up to {min(cpu_count(), len(input_files))} workers)."
-                if len(input_files) > 1
-                else "One input file; processing serially."
-            )
-            view.log(message, self.args.quiet)
+            view.log(multiprocessing_message(len(input_files)), self.args.quiet)
 
         if self.args.timeline:
             view.log("Timeline analysis mode enabled", self.args.quiet)

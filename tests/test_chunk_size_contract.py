@@ -61,7 +61,7 @@ def test_json_presenter_rejects_invalid_size_before_output_io(
     destination.write_bytes(b"existing output")
     temp_factory = MagicMock()
     monkeypatch.setattr(
-        "prefetch2es.presenters.Prefetch2jsonPresenter.NamedTemporaryFile",
+        "prefetch2es.presenters.SingleFileOutput.NamedTemporaryFile",
         temp_factory,
     )
 

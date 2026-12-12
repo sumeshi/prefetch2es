@@ -1,16 +1,13 @@
 # coding: utf-8
+from functools import partial
 from itertools import chain
 from pathlib import Path
-from tempfile import NamedTemporaryFile
-import os
-import stat
 from typing import Sequence, Union
 
-import orjson
-from tqdm import tqdm
+from .JsonOutput import check_output_path, output_suffix
+from .SingleFileOutput import export_records
 
 from prefetch2es.models.Prefetch2es import (
-    PartialExtractionError,
     Prefetch2es,
     get_prefetch_files,
     validate_chunk_size,
@@ -32,11 +29,9 @@ class Prefetch2jsonPresenter(object):
         input_diagnostics: Sequence[dict] = (),
     ):
         validate_chunk_size(chunk_size)
-        if output_format not in ("json", "jsonl", "ndjson"):
-            raise ValueError(f"Invalid output format: {output_format}")
+        suffix = output_suffix(output_format)
         self.input_path = Path(input_path).resolve()
         self.output_format = output_format
-        suffix = ".json" if output_format == "json" else ".jsonl"
         self.output_path = (
             Path(output_path) if output_path else self.input_path.with_suffix(suffix)
         )
@@ -64,18 +59,8 @@ class Prefetch2jsonPresenter(object):
                 "The output must not be inside an incompletely scanned input directory: "
                 f"{self.input_path}"
             )
-        sources = chain((self.input_path,), input_files)
-        for source in sources:
-            if self.output_path.resolve() == source.resolve() or (
-                self.output_path.exists()
-                and source.exists()
-                and self.output_path.samefile(source)
-            ):
-                raise ValueError(
-                    "The output must not overwrite an input file or directory."
-                )
-            if self.output_path.is_symlink():
-                raise ValueError("The output path must not be a symbolic link.")
+        sources = chain((self.input_path,), (path.resolve() for path in input_files))
+        check_output_path(self.output_path, sources)
 
     def export_json(self) -> None:
         input_diagnostics = list(self.input_diagnostics)
@@ -84,7 +69,6 @@ class Prefetch2jsonPresenter(object):
             if self.input_files is None
             else list(self.input_files)
         )
-        self._check_output(input_files, input_diagnostics)
         model = Prefetch2es(input_files, input_diagnostics)
         generate = (
             model.gen_timeline_records if self.timeline_mode else model.gen_records
@@ -94,53 +78,10 @@ class Prefetch2jsonPresenter(object):
             multiprocess=self.multiprocess,
             chunk_size=self.chunk_size,
         )
-        progress = records if self.is_quiet else tqdm(records)
-        temporary_path = None
-        partial_error = None
-        try:
-            with NamedTemporaryFile(
-                mode="wb",
-                dir=self.output_path.parent,
-                prefix=f".{self.output_path.name}.",
-                suffix=".tmp",
-                delete=False,
-            ) as output:
-                temporary_path = Path(output.name)
-                record_count = 0
-                try:
-                    for chunk in progress:
-                        for record in chunk:
-                            if self.output_format == "json":
-                                output.write(b"[\n" if record_count == 0 else b",\n")
-                                # Preserve the complete array's indentation
-                                # while serializing only one record at a time.
-                                output.write(
-                                    orjson.dumps(
-                                        [record], option=orjson.OPT_INDENT_2
-                                    )[2:-2]
-                                )
-                            else:
-                                output.write(orjson.dumps(record) + b"\n")
-                            record_count += 1
-                        if self.output_format == "json":
-                            output.flush()
-                except PartialExtractionError as error:
-                    partial_error = error
-                if partial_error is not None and model.generated_records == 0:
-                    raise partial_error
-                if self.output_format == "json":
-                    output.write(b"\n]" if record_count else b"[]")
-            self._check_output(input_files, input_diagnostics)
-            if os.name == "posix" and self.output_path.exists():
-                temporary_path.chmod(stat.S_IMODE(self.output_path.stat().st_mode))
-            os.replace(temporary_path, self.output_path)
-            if partial_error is not None:
-                raise partial_error
-        finally:
-            try:
-                if progress is not records:
-                    progress.close()
-                records.close()
-            finally:
-                if temporary_path is not None:
-                    temporary_path.unlink(missing_ok=True)
+        export_records(
+            self.output_path,
+            self.output_format,
+            records,
+            partial(self._check_output, input_files, input_diagnostics),
+            self.is_quiet,
+        )

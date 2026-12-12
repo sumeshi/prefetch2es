@@ -170,7 +170,15 @@ $ prefetch2es /path/to/your/file.pf --timeline --tags="WORKSTATION-01,FOO,BAR" -
 ```
 
 TLS verification is enabled by default. For a private CA, use
-`--ca-certs /path/to/ca.pem`.
+`--ca-certs /path/to/ca.pem` on the command line or
+`ca_certs="/path/to/ca.pem"` in Python.
+
+If a Bulk response rejects individual documents with status 429, only those
+documents are retried, after 1, 2 and 4 seconds. Permanent errors and exhausted
+retries stop the import. Documents already indexed remain in Elasticsearch.
+
+With `--multiprocess`, results stay in input order. If a worker exits
+unexpectedly, the command fails and preserves any previous JSON output.
 
 ## Appendix
 

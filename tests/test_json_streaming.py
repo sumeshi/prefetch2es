@@ -120,7 +120,9 @@ def test_late_failure_preserves_existing_output_and_closes_stream(
     _model(monkeypatch, chunks, state, terminal_error)
 
     if failure == "write":
-        original = MODULE.NamedTemporaryFile
+        original = importlib.import_module(
+            "prefetch2es.presenters.SingleFileOutput"
+        ).NamedTemporaryFile
 
         class FailingWriter:
             def __init__(self, *args, **kwargs):
@@ -142,7 +144,9 @@ def test_late_failure_preserves_existing_output_and_closes_stream(
             def flush(self):
                 return self.output.flush()
 
-        monkeypatch.setattr(MODULE, "NamedTemporaryFile", FailingWriter)
+        monkeypatch.setattr(
+            "prefetch2es.presenters.SingleFileOutput.NamedTemporaryFile", FailingWriter
+        )
 
     error_type = {"serialize": TypeError, "write": OSError, "parse": RuntimeError}[failure]
     with pytest.raises(error_type) as caught:

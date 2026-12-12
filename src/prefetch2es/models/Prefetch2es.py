@@ -10,32 +10,19 @@ from functools import partial
 
 import pyscca
 
+from .ExtractionUtils import (
+    PartialExtractionError,
+    build_tags,
+    display_filesystem_path,
+    validate_chunk_size,
+)
 from .MultiprocessingUtils import SafeMultiprocessingMixin
-from .MultiprocessingUtils import mp as mp
-from .MultiprocessingUtils import ordered_pool_results as _ordered_pool_results
 
 FILETIME_ZERO = datetime(1601, 1, 1, 0, 0, 0)
 
 
-def validate_chunk_size(chunk_size: int) -> None:
-    if type(chunk_size) is not int or chunk_size <= 0:
-        raise ValueError("chunk_size must be greater than zero")
-
-
 def normalize_tags(tags: Union[str, Sequence[str], None]) -> List[str]:
-    """Normalize comma-separated strings or tag sequences, preserving order."""
-    if tags is None:
-        user_tags = []
-    elif isinstance(tags, str):
-        user_tags = [tag.strip() for tag in tags.split(",") if tag.strip()]
-    else:
-        user_tags = [tag.strip() for tag in tags if tag.strip()]
-
-    result = []
-    for tag in ["prefetch", *user_tags]:
-        if tag not in result:
-            result.append(tag)
-    return result
+    return build_tags(tags, "prefetch")
 
 
 def safe_last_run_times(
@@ -214,9 +201,7 @@ def process_prefetch_file(filepath: Path, tags: Union[str, Sequence[str]] = "") 
                 "source_file": str(filepath),
                 "tags": base_tags,
             }
-            source_file = (
-                str(filepath).encode("utf-8", "backslashreplace").decode("utf-8")
-            )
+            source_file, _ = display_filesystem_path(str(filepath))
             _normalize_unicode(record, diagnostics, source_file)
             originals = _unicode_originals(diagnostics)
             if originals:
@@ -264,9 +249,7 @@ def process_prefetch_file_timeline(
             format_version = p.format_version
             volumes = _prepare_volumes(p, diagnostics, str(filepath))
             metrics = _prepare_metrics(p, diagnostics, str(filepath))
-            display_source = (
-                str(filepath).encode("utf-8", "backslashreplace").decode("utf-8")
-            )
+            display_source, _ = display_filesystem_path(str(filepath))
             executable_name = _normalize_unicode(
                 executable_name, diagnostics, display_source, "process.name"
             )
@@ -399,20 +382,6 @@ def get_prefetch_files(
     return files
 
 
-class PartialExtractionError(RuntimeError):
-    """Completed processing with failed files; successful output is partial."""
-
-    def __init__(self, diagnostics, records=None):
-        self.diagnostics = diagnostics
-        self.records = records
-        super().__init__(
-            f"Partial extraction: {len(diagnostics)} failure(s); output is incomplete."
-        )
-
-    def __reduce__(self):
-        return type(self), (self.diagnostics, self.records)
-
-
 def process_prefetch_task(filepath: Path, tags="", timeline_mode=False):
     """Return one file's records or its serializable processing exception."""
     try:
@@ -510,13 +479,10 @@ class Prefetch2es(SafeMultiprocessingMixin):
         process = partial(process_prefetch_task, tags=tags, timeline_mode=timeline)
 
         if multiprocess and len(files) > 1:
-            ctx = self.get_multiprocessing_context()
-            workers = min(self.get_cpu_count(), len(files))
-            with ctx.Pool(workers) as pool:
-                yield from self._batch_records(
-                    _ordered_pool_results(pool, process, files, workers * 2),
-                    chunk_size,
-                )
+            with self.process_results(
+                process, files, max_workers=len(files)
+            ) as results:
+                yield from self._batch_records(results, chunk_size)
         else:
             yield from self._batch_records(
                 map(process, files), chunk_size

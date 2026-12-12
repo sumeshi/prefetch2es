@@ -29,6 +29,8 @@ def prefetch2es(
     chunk_size: int = 500,
     timeline_mode: bool = True,
     tags: Union[str, Sequence[str]] = "",
+    verify_certs: bool = True,
+    ca_certs: str | None = None,
 ) -> None:
     """Import Windows Prefetch records into Elasticsearch.
     Args:
@@ -69,6 +71,11 @@ def prefetch2es(
         tags (str or Sequence[str], optional):
             Comma-separated string or sequence of tags to add to records.
 
+        verify_certs (bool, optional):
+            Verify TLS certificates when connecting to Elasticsearch.
+
+        ca_certs (str, optional):
+            Path to a CA certificate bundle for TLS verification.
     """
 
     validate_chunk_size(chunk_size)
@@ -86,6 +93,8 @@ def prefetch2es(
         chunk_size=chunk_size,
         timeline_mode=timeline_mode,
         tags=tags,
+        verify_certs=verify_certs,
+        ca_certs=ca_certs,
     ).bulk_import()
 
 

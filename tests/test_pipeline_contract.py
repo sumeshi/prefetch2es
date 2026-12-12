@@ -81,15 +81,18 @@ def test_pool_uses_one_task_per_file_and_caps_workers(tmp_path, monkeypatch):
     pool = MagicMock()
     pool.__enter__.return_value = pool
 
-    def apply_async(process, args):
+    def submit(process, *args):
         assert len(args) == 1
         result = MagicMock()
-        result.get.return_value = process(*args)
+        result.result.return_value = process(*args)
         return result
 
-    pool.apply_async.side_effect = apply_async
+    pool.submit.side_effect = submit
+    factory = MagicMock(return_value=pool)
+    monkeypatch.setattr(
+        "prefetch2es.models.MultiprocessingUtils.ProcessPoolExecutor", factory
+    )
     context = MagicMock()
-    context.Pool.return_value = pool
     monkeypatch.setattr(model, "process_prefetch_task", synthetic_task)
     monkeypatch.setattr(model.Prefetch2es, "get_cpu_count", lambda self: 64)
     monkeypatch.setattr(
@@ -102,8 +105,8 @@ def test_pool_uses_one_task_per_file_and_caps_workers(tmp_path, monkeypatch):
             chunk_size=500,
         )
     ] == [3]
-    assert [call.args[1][0] for call in pool.apply_async.call_args_list] == files
-    context.Pool.assert_called_once_with(3)
+    assert [call.args[1] for call in pool.submit.call_args_list] == files
+    factory.assert_called_once_with(max_workers=3, mp_context=context)
     pool.__exit__.assert_called_once()
 
 
@@ -354,8 +357,7 @@ def test_output_write_failure_preserves_destination(
     output.write_bytes(b"existing")
     monkeypatch.setattr(model, "process_prefetch_task", synthetic_task)
     monkeypatch.setattr(
-        json_presenter.orjson,
-        "dumps",
+        "prefetch2es.presenters.JsonOutput.orjson.dumps",
         lambda *a, **k: (_ for _ in ()).throw(OSError("write failed")),
     )
     with pytest.raises(OSError, match="write failed"):
@@ -459,6 +461,19 @@ def test_vanished_snapshot_file_is_handled_per_file(tmp_path, monkeypatch):
     with pytest.raises(PartialExtractionError) as partial:
         next(chunks)
     assert "FileNotFoundError" in partial.value.diagnostics[0]["error"]
+
+
+def test_output_cannot_recreate_a_missing_relative_input(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    output = tmp_path / "vanished.pf"
+    with pytest.raises(ValueError, match="overwrite"):
+        json_presenter.Prefetch2jsonPresenter(
+            tmp_path,
+            str(output),
+            input_files=[output.relative_to(tmp_path)],
+            is_quiet=True,
+        ).export_json()
+    assert not output.exists()
 
 
 def test_publish_rechecks_output_alias(tmp_path, monkeypatch):

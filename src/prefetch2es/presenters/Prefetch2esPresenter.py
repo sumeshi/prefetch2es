@@ -3,8 +3,7 @@ from pathlib import Path
 from typing import Sequence, Union
 
 from prefetch2es.models.Prefetch2es import Prefetch2es, validate_chunk_size
-from prefetch2es.models.ElasticsearchUtils import ElasticsearchUtils
-
+from prefetch2es.models.ElasticsearchUtils import ElasticsearchUtils, index_batches
 
 class Prefetch2esPresenter(object):
 
@@ -76,42 +75,9 @@ class Prefetch2esPresenter(object):
             verify_certs=self.verify_certs,
             ca_certs=self.ca_certs,
         )
-        chunks = None
-        total_success = 0
-        batch_count = 0
-        try:
-            chunks = self.prefetch2es()
-            for records in chunks:
-                success, failed = es.bulk_indice(records, self.index, self.pipeline)
-                total_success += success
-                batch_count += 1
-                if failed:
-                    details = []
-                    for item in failed[:3]:
-                        for operation, result in item.items():
-                            if not isinstance(result, dict):
-                                continue
-                            error = result.get("error", {})
-                            if not isinstance(error, dict):
-                                error = {"reason": str(error)}
-                            details.append(
-                                f"{operation} id={result.get('_id', '?')} "
-                                f"status={result.get('status', '?')} "
-                                f"{error.get('type', 'error')}: "
-                                f"{str(error.get('reason', 'unknown'))[:500]}"
-                            )
-                    raise RuntimeError(
-                        f"Elasticsearch failed to index {len(failed)} document(s); "
-                        f"{total_success} indexed before stopping. "
-                        + "; ".join(details)
-                    )
-        finally:
-            try:
-                close = getattr(chunks, "close", None)
-                if close is not None:
-                    close()
-            finally:
-                es.close()
+        total_success, batch_count = index_batches(
+            es, self.prefetch2es, self.index, self.pipeline
+        )
         if self.logger:
             self.logger(
                 f"Bulk import completed: {batch_count} batches processed",

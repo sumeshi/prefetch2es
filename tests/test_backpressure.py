@@ -1,10 +1,10 @@
-"""Bounded result buffering and cleanup through an actual spawn Pool."""
+"""Bounded result buffering and cleanup through an actual spawn executor."""
 
 import importlib
 import multiprocessing as mp
 import os
 import time
-from types import SimpleNamespace
+from concurrent.futures import ProcessPoolExecutor
 
 import pytest
 
@@ -45,22 +45,32 @@ def real_spawn_pool(monkeypatch):
     pools = []
     children = []
 
-    def create_pool(workers):
-        pool = context.Pool(workers)
+    class ObservedExecutor(ProcessPoolExecutor):
+        def submit(self, *args, **kwargs):
+            future = super().submit(*args, **kwargs)
+            for child in mp.active_children():
+                if child not in previous and child not in children:
+                    children.append(child)
+            return future
+
+    previous = mp.active_children()
+
+    def create_pool(max_workers, mp_context):
+        assert mp_context.get_start_method() == "spawn"
+        pool = ObservedExecutor(max_workers=max_workers, mp_context=mp_context)
         pools.append(pool)
-        children.extend(pool._pool)
         return pool
 
     monkeypatch.setattr(model.Prefetch2es, "get_cpu_count", lambda self: 2)
     monkeypatch.setattr(
-        model.Prefetch2es,
-        "get_multiprocessing_context",
-        lambda self: SimpleNamespace(Pool=create_pool),
+        model.Prefetch2es, "get_multiprocessing_context", lambda self: context
+    )
+    monkeypatch.setattr(
+        "prefetch2es.models.MultiprocessingUtils.ProcessPoolExecutor", create_pool
     )
     yield pools, children
     for pool in pools:
-        pool.terminate()
-        pool.join()
+        pool.shutdown(cancel_futures=True)
 
 
 @pytest.mark.parametrize("timeline", [False, True])
@@ -76,11 +86,10 @@ def test_stalled_consumer_bounds_completed_files_and_close_reaps_workers(
     try:
         first = next(records)
         assert first[0]["source_file"] == str(files[0])
-        # These probes sit behind the work already submitted to the real Pool.
-        # With imap, its feeder exhausts all 128 inputs before servicing them.
-        # Waiting for probes gives that feeder time without consuming output.
-        fences = [pools[0].apply_async(pool_fence) for _ in range(2)]
-        assert all(fence.get(timeout=15) != os.getpid() for fence in fences)
+        # Let the executor service queued work while the consumer is paused.
+        # Eager submission would put all 128 inputs ahead of these probes.
+        fences = [pools[0].submit(pool_fence) for _ in range(2)]
+        assert all(fence.result(timeout=15) != os.getpid() for fence in fences)
         completed = list(tmp_path.glob("*.done"))
         assert 1 <= len(completed) <= 4
         assert prefetch.successful_files == 1
