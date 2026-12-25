@@ -72,12 +72,16 @@ def safe_last_run_times(
     return [timestamp for _, timestamp in _last_run_slots(p, diagnostics)]
 
 
-def _normalize_unicode(value, diagnostics, source_file, field=""):
+def _normalize_unicode(value, diagnostics, source_file, field, index=None, key=None):
     """Escape invalid code units and retain their exact UTF-16 representation."""
     if isinstance(value, str):
         try:
             value.encode("utf-8")
         except UnicodeEncodeError as error:
+            if index is not None:
+                field += f"[{index}]"
+                if key:
+                    field += f".{key}"
             diagnostics.append(
                 {
                     "source_file": source_file,
@@ -88,17 +92,22 @@ def _normalize_unicode(value, diagnostics, source_file, field=""):
                 }
             )
             return value.encode("utf-8", "backslashreplace").decode("utf-8")
-    elif isinstance(value, dict):
-        for key in value:
-            value[key] = _normalize_unicode(
-                value[key], diagnostics, source_file, f"{field}.{key}" if field else key
-            )
-    elif isinstance(value, list):
-        for index, item in enumerate(value):
-            value[index] = _normalize_unicode(
-                item, diagnostics, source_file, f"{field}[{index}]"
-            )
     return value
+
+
+def _normalize_strings(items, diagnostics, source_file, field, key=None):
+    """Check only source strings. Generated timestamps and hex values are ASCII."""
+    for index, item in enumerate(items):
+        text = item[key] if key else item
+        if text is None or text.isascii():
+            continue
+        normalized = _normalize_unicode(
+            text, diagnostics, source_file, field, index, key
+        )
+        if key:
+            item[key] = normalized
+        else:
+            items[index] = normalized
 
 
 def _unicode_originals(diagnostics):
@@ -109,34 +118,28 @@ def _unicode_originals(diagnostics):
     ]
 
 
-def _native_text(getter, diagnostics, source_file, field, index_key, index):
-    """Read one native string without discarding the rest of the Prefetch."""
-    try:
-        return getter()
-    except OSError as error:
-        diagnostics.append(
-            {
-                "source_file": source_file,
-                "stage": "native_metadata",
-                "field": field,
-                index_key: index,
-                "error": f"{type(error).__name__}: {error}",
-            }
-        )
-        return None
+def _native_error(source_file, field, error, **location):
+    return {
+        "source_file": source_file,
+        "stage": "native_metadata",
+        "field": field,
+        **location,
+        "error": f"{type(error).__name__}: {error}",
+    }
 
 
 def _prepare_metrics(p, diagnostics, source_file):
     metrics = []
     for index, metric in enumerate(p.file_metrics_entries):
-        filename = _native_text(
-            lambda metric=metric: metric.filename,
-            diagnostics,
-            source_file,
-            f"metrics[{index}].filename",
-            "metric_index",
-            index,
-        )
+        try:
+            filename = metric.filename
+        except OSError as error:
+            filename = None
+            diagnostics.append(
+                _native_error(
+                    source_file, f"metrics[{index}].filename", error, metric_index=index
+                )
+            )
         # v17 (XP and Server 2003) has no file reference field.
         reference = metric.file_reference
         metrics.append(
@@ -169,14 +172,15 @@ def _prepare_volumes(p, diagnostics, source_file):
             except (AttributeError, OSError, ValueError, OverflowError):
                 pass
             diagnostics.append(diagnostic)
-        path = _native_text(
-            lambda volume=volume: volume.device_path,
-            diagnostics,
-            source_file,
-            f"volumes[{index}].path",
-            "volume_index",
-            index,
-        )
+        try:
+            path = volume.device_path
+        except OSError as error:
+            path = None
+            diagnostics.append(
+                _native_error(
+                    source_file, f"volumes[{index}].path", error, volume_index=index
+                )
+            )
         volumes.append(
             {
                 "path": path,
@@ -223,7 +227,22 @@ def process_prefetch_file(filepath: Path, tags: Union[str, Sequence[str]] = "") 
                 "tags": base_tags,
             }
             source_file, _ = display_filesystem_path(str(filepath))
-            _normalize_unicode(record, diagnostics, source_file)
+            record["name"] = _normalize_unicode(
+                record["name"], diagnostics, source_file, "name"
+            )
+            _normalize_strings(
+                record["filenames"], diagnostics, source_file, "filenames"
+            )
+            _normalize_strings(
+                record["metrics"], diagnostics, source_file, "metrics", "filename"
+            )
+            _normalize_strings(
+                record["volumes"], diagnostics, source_file, "volumes", "path"
+            )
+            record["source_file"] = _normalize_unicode(
+                record["source_file"], diagnostics, source_file, "source_file"
+            )
+            _normalize_strings(base_tags, diagnostics, source_file, "tags")
             originals = _unicode_originals(diagnostics)
             if originals:
                 record["invalid_unicode"] = originals
@@ -256,11 +275,11 @@ def process_prefetch_file_timeline(
             base_tags = normalize_tags(tags)
             diagnostics = []
             slots = _last_run_slots(p, diagnostics)
-            for diagnostic in diagnostics:
-                diagnostic["source_file"] = str(filepath)
-
+            display_source, _ = display_filesystem_path(str(filepath))
             if not slots:
                 if diagnostics:
+                    for diagnostic in diagnostics:
+                        diagnostic["source_file"] = display_source
                     raise PartialExtractionError(diagnostics, records=[])
                 return []
 
@@ -270,17 +289,20 @@ def process_prefetch_file_timeline(
             format_version = p.format_version
             volumes = _prepare_volumes(p, diagnostics, str(filepath))
             metrics = _prepare_metrics(p, diagnostics, str(filepath))
-            display_source, _ = display_filesystem_path(str(filepath))
             executable_name = _normalize_unicode(
                 executable_name, diagnostics, display_source, "process.name"
             )
-            _normalize_unicode(
-                volumes, diagnostics, display_source, "windows.prefetch.volumes"
+            _normalize_strings(
+                volumes, diagnostics, display_source, "windows.prefetch.volumes", "path"
             )
-            _normalize_unicode(
-                metrics, diagnostics, display_source, "windows.prefetch.metrics"
+            _normalize_strings(
+                metrics,
+                diagnostics,
+                display_source,
+                "windows.prefetch.metrics",
+                "filename",
             )
-            _normalize_unicode(base_tags, diagnostics, display_source, "tags")
+            _normalize_strings(base_tags, diagnostics, display_source, "tags")
             source_file = _normalize_unicode(
                 str(filepath), diagnostics, display_source, "log.file.path"
             )

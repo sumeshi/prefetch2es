@@ -8,6 +8,7 @@ import pickle
 import runpy
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import msgspec
 import pytest
@@ -215,6 +216,68 @@ def test_valid_unicode_names_are_unchanged(tmp_path, timeline):
     assert "invalid_unicode" not in metadata(records[0], timeline)
 
 
+@pytest.mark.parametrize("timeline", [False, True])
+def test_source_strings_keep_exact_diagnostic_paths_and_order(
+    tmp_path, monkeypatch, timeline
+):
+    source = FIXTURE(tmp_path, [VALID, VALID + 10_000_000])
+    native = model.pyscca.file()
+
+    class UnreadableMetric:
+        file_reference = None
+
+        @property
+        def filename(self):
+            raise OSError("unreadable filename")
+
+    class Parser:
+        filenames = ["日本語", BAD_NAME]
+        file_metrics_entries = [
+            UnreadableMetric(),
+            SimpleNamespace(filename=BAD_NAME, file_reference=123),
+        ]
+        volumes = [
+            SimpleNamespace(
+                device_path=BAD_NAME,
+                serial_number=123,
+                get_creation_time=lambda: model.FILETIME_ZERO,
+                get_creation_time_as_integer=lambda: 0,
+            )
+        ]
+
+        def __getattr__(self, key):
+            return getattr(native, key)
+
+    monkeypatch.setattr(model.pyscca, "file", Parser)
+    with pytest.raises(PartialExtractionError) as caught:
+        prefetch2json(str(source), timeline_mode=timeline, tags=[BAD_NAME])
+
+    fields = (
+        ["windows.prefetch.volumes[0].path", "windows.prefetch.metrics[1].filename"]
+        if timeline
+        else ["filenames[1]", "metrics[1].filename", "volumes[0].path"]
+    )
+    fields.append("tags[1]")
+    first, *unicode_errors = caught.value.diagnostics
+    assert (first["stage"], first["field"]) == (
+        "native_metadata",
+        "metrics[0].filename",
+    )
+    assert [error["field"] for error in unicode_errors] == fields
+    assert len(caught.value.records) == (2 if timeline else 1)
+    for record in caught.value.records:
+        data = metadata(record, timeline)
+        assert data["invalid_unicode"] == [
+            {"field": field, "utf16le": RAW_NAME} for field in fields
+        ]
+        assert data["metrics"][0]["filename"] is None
+        assert data["metrics"][1]["filename"] == DISPLAY_NAME
+        assert data["volumes"][0]["path"] == DISPLAY_NAME
+        if not timeline:
+            assert data["filenames"] == ["日本語", DISPLAY_NAME]
+        msgspec.json.encode(record)
+
+
 @pytest.mark.skipif(
     os.name == "nt", reason="Windows does not accept surrogate-escaped file names"
 )
@@ -245,3 +308,20 @@ def test_native_non_utf8_source_path_is_serializable_and_retains_original(
     msgspec.json.encode(error.records)
     msgspec.json.encode(error.diagnostics)
     assert destination.read_bytes() == original
+
+
+@pytest.mark.skipif(
+    os.name == "nt", reason="Windows does not accept surrogate-escaped file names"
+)
+def test_non_utf8_source_without_valid_timestamps_has_serializable_diagnostics(
+    tmp_path,
+):
+    source = FIXTURE(tmp_path, [2**64 - 1])
+    path = source.rename(source.with_name("raw-\udcff.pf"))
+    with pytest.raises(PartialExtractionError) as caught:
+        model.process_prefetch_file_timeline(path, "")
+    assert caught.value.records == []
+    (diagnostic,) = caught.value.diagnostics
+    assert diagnostic["stage"] == "last_run_time"
+    assert diagnostic["source_file"] == str(path.with_name(r"raw-\udcff.pf"))
+    msgspec.json.encode(diagnostic)
