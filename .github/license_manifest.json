@@ -11,7 +11,7 @@
     "elastic-transport",
     "elasticsearch",
     "libscca-python",
-    "orjson",
+    "msgspec",
     "tqdm",
     "urllib3"
   ],

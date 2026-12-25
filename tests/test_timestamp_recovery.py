@@ -8,7 +8,7 @@ from pathlib import Path
 import pickle
 import runpy
 
-import orjson
+import msgspec
 import pytest
 
 from prefetch2es import PartialExtractionError, prefetch2json
@@ -179,8 +179,8 @@ def test_native_task_and_api_retain_partial_and_healthy_files(
     with pytest.raises(PartialExtractionError) as api:
         prefetch2json(str(tmp_path), timeline_mode=timeline, multiprocess=multiprocess)
     # Directory enumeration order need not match the explicit input sequence.
-    assert sorted(orjson.dumps(record) for record in api.value.records) == sorted(
-        orjson.dumps(record) for record in records
+    assert sorted(msgspec.json.encode(record) for record in api.value.records) == sorted(
+        msgspec.json.encode(record) for record in records
     )
     assert api.value.diagnostics == error.diagnostics
 
@@ -212,9 +212,9 @@ def test_native_json_cli_publishes_recovery_with_failure_exit(
         view.entry_point()
     assert caught.value.code == 1
     if output_format == "json":
-        records = orjson.loads(output.read_bytes())
+        records = json.loads(output.read_bytes())
     else:
-        records = [orjson.loads(line) for line in output.read_bytes().splitlines()]
+        records = [json.loads(line) for line in output.read_bytes().splitlines()]
     assert len(records) == 1
     captured = capsys.readouterr()
     assert captured.out == ""

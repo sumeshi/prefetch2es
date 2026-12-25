@@ -2,7 +2,7 @@
 
 import importlib
 
-import orjson
+import msgspec
 import pytest
 
 from prefetch2es.models.Prefetch2es import PartialExtractionError
@@ -55,9 +55,8 @@ def test_json_is_written_before_requesting_the_next_chunk(
         yield [first]
         temporary = list(tmp_path.glob(".output.json.*.tmp"))
         assert len(temporary) == 1
-        assert temporary[0].read_bytes() == orjson.dumps(
-            [first], option=orjson.OPT_INDENT_2
-        )[:-2]
+        expected = msgspec.json.format(msgspec.json.encode([first]), indent=2)
+        assert temporary[0].read_bytes() == expected[:-2]
         assert not (tmp_path / "output.json").exists()
         yield [second]
 
@@ -68,8 +67,8 @@ def test_json_is_written_before_requesting_the_next_chunk(
     )
     presenter.export_json()
 
-    assert presenter.output_path.read_bytes() == orjson.dumps(
-        [first, second], option=orjson.OPT_INDENT_2
+    assert presenter.output_path.read_bytes() == msgspec.json.format(
+        msgspec.json.encode([first, second]), indent=2
     )
     assert state == {
         "arguments": {"tags": ["host"], "multiprocess": True, "chunk_size": 1},
@@ -100,8 +99,9 @@ def test_streamed_array_matches_complete_array_bytes(tmp_path, monkeypatch, chun
 
     presenter.export_json()
 
-    assert presenter.output_path.read_bytes() == orjson.dumps(
-        [record for chunk in chunks for record in chunk], option=orjson.OPT_INDENT_2
+    records = [record for chunk in chunks for record in chunk]
+    assert presenter.output_path.read_bytes() == msgspec.json.format(
+        msgspec.json.encode(records), indent=2
     )
     assert state["closed"]
     assert list(tmp_path.glob(".output.json.*.tmp")) == []
@@ -115,7 +115,7 @@ def test_late_failure_preserves_existing_output_and_closes_stream(
     output = tmp_path / "output.json"
     output.write_bytes(b"previous output")
     state = {}
-    chunks = [[{"first": 1}], [{"second": {1, 2} if failure == "serialize" else 2}]]
+    chunks = [[{"first": 1}], [{"second": object() if failure == "serialize" else 2}]]
     terminal_error = RuntimeError("parse failed") if failure == "parse" else None
     _model(monkeypatch, chunks, state, terminal_error)
 
@@ -177,7 +177,7 @@ def test_partial_extraction_publishes_only_recovered_output(
 
     assert caught.value is error
     assert output.read_bytes() == (
-        orjson.dumps(records, option=orjson.OPT_INDENT_2)
+        msgspec.json.format(msgspec.json.encode(records), indent=2)
         if recoverable else b"previous output"
     )
     assert state["closed"]

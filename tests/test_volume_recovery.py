@@ -5,7 +5,7 @@ from pathlib import Path
 import pickle
 import runpy
 
-import orjson
+import msgspec
 import pytest
 
 from prefetch2es import PartialExtractionError, prefetch2json
@@ -111,8 +111,8 @@ def test_native_api_and_spawn_keep_partial_and_healthy_files(
     assert reader.diagnostics[0]["raw"] == INVALID
     with pytest.raises(PartialExtractionError) as api:
         prefetch2json(str(tmp_path), timeline_mode=timeline, multiprocess=multiprocess)
-    assert sorted(orjson.dumps(record) for record in api.value.records) == sorted(
-        orjson.dumps(record) for record in records
+    assert sorted(msgspec.json.encode(record) for record in api.value.records) == sorted(
+        msgspec.json.encode(record) for record in records
     )
     assert api.value.diagnostics == reader.diagnostics
     assert "volume[0].creation_time" in capsys.readouterr().err
@@ -173,9 +173,9 @@ def test_native_cli_publishes_volume_recovery_and_reports_failure(
         view.entry_point()
     assert caught.value.code == 1
     records = (
-        orjson.loads(output.read_bytes())
+        msgspec.json.decode(output.read_bytes())
         if output_format == "json"
-        else [orjson.loads(line) for line in output.read_bytes().splitlines()]
+        else [msgspec.json.decode(line) for line in output.read_bytes().splitlines()]
     )
     assert len(records) == (2 if timeline else 1)
     assert all(

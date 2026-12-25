@@ -5,7 +5,7 @@ import runpy
 import subprocess
 import sys
 
-import orjson
+import msgspec
 import pytest
 
 from prefetch2es import PartialExtractionError, prefetch2json
@@ -91,7 +91,7 @@ def test_native_getter_failure_retains_records_and_other_metadata(
         else:
             assert data["volumes"][0]["path"] is None
             assert data["volumes"][0]["serial_number"] == "4D2"
-    orjson.dumps(records)
+    msgspec.json.encode(records)
     assert [source.read_bytes() for source in sources] == originals
 
 
@@ -129,7 +129,7 @@ def test_native_getter_cli_keeps_healthy_output_and_input_unchanged(
     assert result.returncode == 1
     assert BAD_FIELDS[kind][1] in result.stderr
     assert "OSError:" in result.stderr
-    records = [orjson.loads(line) for line in output.read_bytes().splitlines()]
+    records = [msgspec.json.decode(line) for line in output.read_bytes().splitlines()]
     assert len(records) == (6 if timeline else 3)
     paths = [
         record["log"]["file"]["path"] if timeline else record["source_file"]

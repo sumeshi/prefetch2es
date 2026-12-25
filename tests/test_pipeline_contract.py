@@ -357,7 +357,7 @@ def test_output_write_failure_preserves_destination(
     output.write_bytes(b"existing")
     monkeypatch.setattr(model, "process_prefetch_task", synthetic_task)
     monkeypatch.setattr(
-        "prefetch2es.presenters.JsonOutput.orjson.dumps",
+        "prefetch2es.presenters.JsonOutput.encode",
         lambda *a, **k: (_ for _ in ()).throw(OSError("write failed")),
     )
     with pytest.raises(OSError, match="write failed"):

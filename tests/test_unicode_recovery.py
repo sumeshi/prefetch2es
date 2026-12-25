@@ -9,7 +9,7 @@ import runpy
 import subprocess
 import sys
 
-import orjson
+import msgspec
 import pytest
 
 from prefetch2es import PartialExtractionError, prefetch2json
@@ -74,7 +74,7 @@ def test_native_unicode_recovery_preserves_exact_raw_and_distinguishes_literal_t
             {"field": field, "utf16le": RAW_NAME}
         ]
         assert metadata(record, timeline)["metrics"]
-        orjson.dumps(record)
+        msgspec.json.encode(record)
     transported = pickle.loads(pickle.dumps(error))
     assert transported.records == error.records
     assert transported.diagnostics == error.diagnostics
@@ -89,10 +89,10 @@ def test_native_unicode_recovery_preserves_exact_raw_and_distinguishes_literal_t
         "invalid_unicode" not in metadata(record, timeline) for record in literal
     )
     assert [
-        hashlib.sha1(orjson.dumps(record, option=orjson.OPT_SORT_KEYS)).hexdigest()
+        hashlib.sha1(msgspec.json.encode(record, order="sorted")).hexdigest()
         for record in recovered
     ] != [
-        hashlib.sha1(orjson.dumps(record, option=orjson.OPT_SORT_KEYS)).hexdigest()
+        hashlib.sha1(msgspec.json.encode(record, order="sorted")).hexdigest()
         for record in literal
     ]
 
@@ -124,11 +124,11 @@ def test_native_unicode_recovers_three_files_and_spawn_reports_partial_failure(
     assert sum(name(record, timeline) == DISPLAY_NAME for record in records) == (
         2 if timeline else 1
     )
-    orjson.dumps(records)
+    msgspec.json.encode(records)
     with pytest.raises(PartialExtractionError) as api:
         prefetch2json(str(tmp_path), timeline_mode=timeline, multiprocess=multiprocess)
-    assert sorted(orjson.dumps(record) for record in api.value.records) == sorted(
-        orjson.dumps(record) for record in records
+    assert sorted(msgspec.json.encode(record) for record in api.value.records) == sorted(
+        msgspec.json.encode(record) for record in records
     )
     assert api.value.diagnostics == reader.diagnostics
 
@@ -171,9 +171,9 @@ def test_native_cli_publishes_healthy_and_unicode_recovered_records(
     assert "Partial extraction: 1 failure(s)" in result.stderr
     assert not result.stdout
     records = (
-        orjson.loads(output.read_bytes())
+        msgspec.json.decode(output.read_bytes())
         if output_format == "json"
-        else [orjson.loads(line) for line in output.read_bytes().splitlines()]
+        else [msgspec.json.decode(line) for line in output.read_bytes().splitlines()]
     )
     assert len(records) == (6 if timeline else 3)
     assert sum(name(record, timeline) == "TEST.EXE" for record in records) == (
@@ -202,8 +202,8 @@ def test_bad_unicode_in_tags_also_retains_raw_and_mixed_diagnostics(tmp_path, ti
     }
     assert error.records[0]["tags"] == ["prefetch", r"tag\udfff"]
     assert len(metadata(error.records[0], timeline)["invalid_unicode"]) == 2
-    orjson.dumps(error.records)
-    orjson.dumps(error.diagnostics)
+    msgspec.json.encode(error.records)
+    msgspec.json.encode(error.diagnostics)
 
 
 @pytest.mark.parametrize("timeline", [False, True])
@@ -242,6 +242,6 @@ def test_native_non_utf8_source_path_is_serializable_and_retains_original(
     ) == display
     assert error.diagnostics[0]["source_file"] == display
     assert metadata(record, timeline)["invalid_unicode"][0]["field"] == field
-    orjson.dumps(error.records)
-    orjson.dumps(error.diagnostics)
+    msgspec.json.encode(error.records)
+    msgspec.json.encode(error.diagnostics)
     assert destination.read_bytes() == original

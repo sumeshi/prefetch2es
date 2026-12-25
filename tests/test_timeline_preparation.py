@@ -5,7 +5,7 @@ from hashlib import sha256
 import importlib
 from pathlib import Path
 
-import orjson
+import msgspec
 import pytest
 
 model = importlib.import_module("prefetch2es.models.Prefetch2es")
@@ -75,9 +75,9 @@ def test_native_metadata_is_read_once_for_multiple_execution_times(monkeypatch):
 @pytest.mark.parametrize(
     "option,expected",
     [
-        (0, "739fc5a90cd96c4befe9c41ccd6e6d87822cc3c43c98438275cf1afe61f93c45"),
-        (orjson.OPT_INDENT_2, "e864b62f5cfd3dd64ec462876dafb4785a04fbf61b6c82de0007b53acac07782"),
-        (orjson.OPT_SORT_KEYS, "c92a14293076d84eb1b98d81bb9de47c16f663fcf0da54a599524af39490b897"),
+        ("compact", "739fc5a90cd96c4befe9c41ccd6e6d87822cc3c43c98438275cf1afe61f93c45"),
+        ("indented", "e864b62f5cfd3dd64ec462876dafb4785a04fbf61b6c82de0007b53acac07782"),
+        ("sorted", "c92a14293076d84eb1b98d81bb9de47c16f663fcf0da54a599524af39490b897"),
     ],
 )
 def test_native_timeline_matches_preparation_baseline_bytes(option, expected):
@@ -89,12 +89,15 @@ def test_native_timeline_matches_preparation_baseline_bytes(option, expected):
     assert len(records) == 2
     for record in records:
         record["log"]["file"]["path"] = "<native-prefetch>"
-    assert sha256(orjson.dumps(records, option=option)).hexdigest() == expected
+    payload = msgspec.json.encode(records, order="sorted" if option == "sorted" else None)
+    if option == "indented":
+        payload = msgspec.json.format(payload, indent=2)
+    assert sha256(payload).hexdigest() == expected
 
 
 def test_native_timeline_events_keep_independent_mutable_containers():
     records = model.process_prefetch_file_timeline(FIXTURE, "native")
-    before = orjson.dumps(records[1])
+    before = msgspec.json.encode(records[1])
 
     first = records[0]
     first["event"]["category"].append("changed")
@@ -108,7 +111,7 @@ def test_native_timeline_events_keep_independent_mutable_containers():
     prefetch["metrics"].append({"filename": "added"})
     prefetch["volumes"].append({"path": "added"})
 
-    assert orjson.dumps(records[1]) == before
+    assert msgspec.json.encode(records[1]) == before
     # Tags already share the per-file normalized list; this change preserves it.
     assert records[0]["tags"] is records[1]["tags"]
 
