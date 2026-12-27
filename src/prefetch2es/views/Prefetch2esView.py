@@ -3,7 +3,7 @@ import sys
 from typing import List
 from pathlib import Path
 
-from prefetch2es.models.MultiprocessingUtils import multiprocessing_message
+from prefetch2es.models.MultiprocessingUtils import cli_workers, multiprocessing_message
 from prefetch2es.views.BaseView import BaseView
 from prefetch2es.models.Prefetch2es import get_prefetch_files
 from prefetch2es.presenters.Prefetch2esPresenter import Prefetch2esPresenter
@@ -17,6 +17,10 @@ class Prefetch2esView(BaseView):
         self.args = self.parser.parse_args()
 
     def define_options(self):
+        self.parser.description = (
+            "Parse serially by default. Use -m or -j N to parallelize parsing, "
+            "keeping Elasticsearch requests in order."
+        )
         self._define_elasticsearch_options("prefetch2es")
         self.parser.add_argument(
             "prefetch_files",
@@ -33,8 +37,10 @@ class Prefetch2esView(BaseView):
         view = self
         prefetch_files = self.__list_prefetch_files(self.args.prefetch_files)
 
-        if self.args.multiprocess:
-            view.log(multiprocessing_message(len(prefetch_files)), self.args.quiet)
+        workers = cli_workers(self.args.workers, self.args.multiprocess)
+        if workers > 1:
+            limit = min(workers, len(prefetch_files))
+            self.log(multiprocessing_message(limit), self.args.quiet)
 
         if self.args.timeline:
             view.log("Timeline analysis mode enabled", self.args.quiet)
@@ -46,7 +52,7 @@ class Prefetch2esView(BaseView):
             input_path=prefetch_files,
             **self._elasticsearch_options(),
             is_quiet=self.args.quiet,
-            multiprocess=self.args.multiprocess,
+            workers=workers,
             chunk_size=int(self.args.size),
             logger=self.log,
             timeline_mode=self.args.timeline,

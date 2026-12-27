@@ -90,8 +90,11 @@ $ prefetch2es /pffiles/ # The path is recursively expanded to all .pf files.
   (default: False)
 
 --multiprocess, -m:
-  Enable multiprocessing for faster processing.
-  (default: False)
+  Request multiprocessing even for small inputs (up to four workers).
+
+--workers N, -j N:
+  Set the maximum number of worker processes. Use 1 for serial processing.
+  This takes precedence over -m and requires a positive integer.
 
 --size:
   Maximum documents per output chunk (default: 500)
@@ -178,7 +181,26 @@ documents are retried, after 1, 2 and 4 seconds. A permanent error or exhausted
 retries stop the import before the next chunk is sent, even within one input
 batch. Documents already indexed remain in Elasticsearch.
 
-With `--multiprocess`, results stay in input order. If a worker exits
+### Choosing worker processes
+
+`prefetch2json` automatically uses up to four workers for
+a collection of at least 256 Prefetch files.
+Smaller collections run serially by default. A single file always runs serially.
+This applies to JSON, JSONL and NDJSON. The Python API keeps its existing
+`multiprocess=False` default.
+
+```bash
+prefetch2json Prefetch/ -o events.json
+prefetch2json Prefetch/ -j 1 -o serial.json
+prefetch2json Prefetch/ -j 4 -o parallel.json
+```
+
+`prefetch2es` uses serial parsing by default. Pass `-m` or `-j N` to parallelize
+parsing while keeping Elasticsearch requests in order. The worker count
+is capped by available CPUs and platform limits. Larger pools may increase
+memory use.
+
+Parallel results stay in input order. If a worker exits
 unexpectedly, the command fails and preserves any previous JSON output.
 
 ## Appendix

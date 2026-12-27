@@ -8,9 +8,23 @@ from prefetch2es.models.Prefetch2es import (
     Prefetch2es,
     validate_chunk_size,
 )
-from prefetch2es.presenters.Prefetch2esPresenter import Prefetch2esPresenter
+from . import presenters as presenters
 
 __all__ = ["__version__", "prefetch2es", "prefetch2json", "PartialExtractionError"]
+
+
+def __getattr__(name: str):
+    """Load the Elasticsearch client only for indexing or explicit access."""
+    if name == "Prefetch2esPresenter":
+        from .presenters.Prefetch2esPresenter import Prefetch2esPresenter
+
+        globals()[name] = Prefetch2esPresenter
+        return Prefetch2esPresenter
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__():
+    return sorted(set(globals()) | {"Prefetch2esPresenter"})
 
 
 # Public Python API.
@@ -79,6 +93,8 @@ def prefetch2es(
     """
 
     validate_chunk_size(chunk_size)
+    from . import Prefetch2esPresenter
+
     Prefetch2esPresenter(
         input_path=Path(input_path),
         host=host,

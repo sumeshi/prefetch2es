@@ -1,7 +1,7 @@
 # coding: utf-8
 import sys
 
-from prefetch2es.models.MultiprocessingUtils import multiprocessing_message
+from prefetch2es.models.MultiprocessingUtils import cli_workers, multiprocessing_message
 from prefetch2es.views.BaseView import BaseView
 from prefetch2es.models.Prefetch2es import get_prefetch_files
 from prefetch2es.presenters.Prefetch2jsonPresenter import Prefetch2jsonPresenter
@@ -15,6 +15,10 @@ class Prefetch2jsonView(BaseView):
         self.args = self.parser.parse_args()
 
     def define_options(self):
+        self.parser.description = (
+            "Automatically use up to 4 workers for at least 256 Prefetch files. "
+            "Use -j 1 for serial output."
+        )
         self._define_json_options()
         self.parser.add_argument(
             "prefetch_file",
@@ -30,8 +34,12 @@ class Prefetch2jsonView(BaseView):
         )
         view.log(f"Converting {self.args.prefetch_file}.", self.args.quiet)
 
-        if self.args.multiprocess:
-            view.log(multiprocessing_message(len(input_files)), self.args.quiet)
+        workers = cli_workers(
+            self.args.workers, self.args.multiprocess, auto=len(input_files) >= 256
+        )
+        if workers > 1:
+            limit = min(workers, len(input_files))
+            self.log(multiprocessing_message(limit), self.args.quiet)
 
         if self.args.timeline:
             view.log("Timeline analysis mode enabled", self.args.quiet)
@@ -40,7 +48,7 @@ class Prefetch2jsonView(BaseView):
             input_path=self.args.prefetch_file,
             output_path=self.args.output_file,
             is_quiet=self.args.quiet,
-            multiprocess=self.args.multiprocess,
+            workers=workers,
             chunk_size=self.args.size,
             timeline_mode=self.args.timeline,
             tags=self.args.tags,

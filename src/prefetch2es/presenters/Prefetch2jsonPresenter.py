@@ -27,6 +27,7 @@ class Prefetch2jsonPresenter(object):
         output_format: str = "json",
         input_files: Sequence[Path] | None = None,
         input_diagnostics: Sequence[dict] = (),
+        workers: int | None = None,
     ):
         validate_chunk_size(chunk_size)
         suffix = output_suffix(output_format)
@@ -42,7 +43,8 @@ class Prefetch2jsonPresenter(object):
         ):
             self.output_path = self.input_path.with_name(self.input_path.name + suffix)
         self.is_quiet = is_quiet
-        self.multiprocess = multiprocess
+        self.workers = workers
+        self.multiprocess = multiprocess if workers is None else workers > 1
         self.chunk_size = chunk_size
         self.timeline_mode = timeline_mode
         self.tags = tags
@@ -70,6 +72,7 @@ class Prefetch2jsonPresenter(object):
             else list(self.input_files)
         )
         model = Prefetch2es(input_files, input_diagnostics)
+        model.worker_cap = self.workers
         generate = (
             model.gen_timeline_records if self.timeline_mode else model.gen_records
         )

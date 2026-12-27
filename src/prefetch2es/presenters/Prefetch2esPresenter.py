@@ -26,6 +26,7 @@ class Prefetch2esPresenter(object):
         verify_certs: bool = True,
         ca_certs: str | None = None,
         input_diagnostics: Sequence[dict] = (),
+        workers: int | None = None,
     ):
         validate_chunk_size(chunk_size)
         self.input_path = input_path
@@ -37,7 +38,8 @@ class Prefetch2esPresenter(object):
         self.login = login
         self.pwd = pwd
         self.is_quiet = is_quiet
-        self.multiprocess = multiprocess
+        self.workers = workers
+        self.multiprocess = multiprocess if workers is None else workers > 1
         self.chunk_size = chunk_size
         self.logger = logger
         self.timeline_mode = timeline_mode
@@ -48,6 +50,7 @@ class Prefetch2esPresenter(object):
 
     def prefetch2es(self):
         prefetch2es = Prefetch2es(self.input_path, self.input_diagnostics)
+        prefetch2es.worker_cap = self.workers
 
         # Timeline mode uses specialized record generation
         if self.timeline_mode:
