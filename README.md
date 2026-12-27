@@ -90,15 +90,13 @@ $ prefetch2es /pffiles/ # The path is recursively expanded to all .pf files.
   (default: False)
 
 --multiprocess, -m:
-  Request multiprocessing even for small inputs (up to four workers).
+  Enable multiprocessing with up to 4 workers.
 
 --no-multiprocess, -M:
-  Disable worker processes, including automatic selection (same as -j 1).
-  Cannot be combined with -m or a worker count above one.
+  Disable multiprocessing (same as -j 1).
 
 --workers N, -j N:
-  Set the maximum number of worker processes. Use 1 for serial processing.
-  This takes precedence over -m and requires a positive integer.
+  Use up to N workers. Overrides -m.
 
 --size:
   Maximum documents per output chunk (default: 500)
@@ -177,39 +175,8 @@ $ prefetch2es /path/to/your/file.pf --timeline --tags="WORKSTATION-01,FOO,BAR" -
 ```
 
 TLS verification is enabled by default. For a private CA, use
-`--ca-certs /path/to/ca.pem` on the command line or
-`ca_certs="/path/to/ca.pem"` in Python.
+`--ca-certs /path/to/ca.pem`.
 
-If a Bulk response rejects individual documents with status 429, only those
-documents are retried, after 1, 2 and 4 seconds. A permanent error or exhausted
-retries stop the import before the next chunk is sent, even within one input
-batch. Documents already indexed remain in Elasticsearch.
-
-### Choosing worker processes
-
-`prefetch2json` automatically uses up to four workers for
-a collection of at least 256 Prefetch files.
-Smaller collections run serially by default. A single file always runs serially.
-This applies to JSON, JSONL and NDJSON. The Python API keeps its existing
-`multiprocess=False` default.
-
-```bash
-prefetch2json Prefetch/ -o events.json
-prefetch2json Prefetch/ -M -o serial.json
-prefetch2json Prefetch/ -j 4 -o parallel.json
-```
-
-`prefetch2es` uses serial parsing by default. Pass `-m` or `-j N` to parallelize
-parsing while keeping Elasticsearch requests in order. The worker count
-is capped by available CPUs and platform limits. Larger pools may increase
-memory use.
-
-The automatic thresholds are performance heuristics. Use `-M` or `-j 1` to
-bypass them when the environment cannot start worker processes.
-These options control Python workers only. Native parsers may use threads.
-
-Parallel results stay in input order. If a worker exits
-unexpectedly, the command fails and preserves any previous JSON output.
 
 ## Appendix
 
@@ -221,8 +188,9 @@ unexpectedly, the command fails and preserves any previous JSON output.
 $ prefetch2json /path/to/your/file.pf -o /path/to/output/target.json
 ```
 
+`prefetch2json` automatically uses up to 4 workers for 256 or more files.
+
 Use `--format jsonl` (or `ndjson`) to write one record per line.
-The default output extension is `.jsonl`:
 
 ```bash
 $ prefetch2json /path/to/your/file.pf --format jsonl
@@ -255,18 +223,6 @@ $ prefetch2json /path/to/your/file.pf --timeline --tags="WORKSTATION-01,FINANCE"
 
 Standard mode (`--no-timeline`) creates one record per Prefetch file.
 Timeline mode (default) creates one record per recorded execution timestamp.
-The zero-based `windows.prefetch.timestamp_index` identifies the original
-last-run slot, even when earlier slots are empty or unreadable. This keeps
-events with identical timestamps distinct in Elasticsearch.
-
-Execution and nonzero volume creation times preserve all seven fractional
-digits of Windows FILETIME (100 ns). Elasticsearch's default `date` mapping
-stores milliseconds for queries. The full timestamp remains in `_source`.
-These changes affect content-based document IDs. Use a fresh index when
-reprocessing previously imported Prefetch files to avoid duplicate events.
-
-Windows XP and Server 2003 (format 17) omit file references in their
-metrics. Both modes report these references as `null` and retain filenames.
 
 ```bash
 $ prefetch2es /path/to/your/file.pf --timeline --index=prefetch-timeline
