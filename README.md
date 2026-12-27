@@ -376,6 +376,15 @@ $ prefetch2es /path/to/your/file.pf --timeline --index=prefetch-timeline
 ]
 ```
 
+## Performance Evaluation
+
+`prefetch2es` indexed 2,900 timeline records from 600 `.pf` files
+(100 copies each of 6 samples, 11.2 MiB total) in 5.36 seconds
+(median of 5 runs, each with a new index).
+
+- Debian 13, Python 3.13.5, AMD EPYC 9V74 (4-core CPU quota)
+- Elasticsearch 9.0.2 in a local Docker container (2 CPUs, 2 GiB RAM)
+
 ## Supported Prefetch versions
 
 - Windows XP
