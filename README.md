@@ -92,7 +92,7 @@ $ prefetch2es /pffiles/ # The path is recursively expanded to all .pf files.
 --multiprocess, -m:
   Request multiprocessing even for small inputs (up to four workers).
 
---no-multiprocess:
+--no-multiprocess, -M:
   Disable worker processes, including automatic selection (same as -j 1).
   Cannot be combined with -m or a worker count above one.
 
@@ -195,7 +195,7 @@ This applies to JSON, JSONL and NDJSON. The Python API keeps its existing
 
 ```bash
 prefetch2json Prefetch/ -o events.json
-prefetch2json Prefetch/ --no-multiprocess -o serial.json
+prefetch2json Prefetch/ -M -o serial.json
 prefetch2json Prefetch/ -j 4 -o parallel.json
 ```
 
@@ -204,8 +204,8 @@ parsing while keeping Elasticsearch requests in order. The worker count
 is capped by available CPUs and platform limits. Larger pools may increase
 memory use.
 
-The automatic thresholds are performance heuristics. Use `--no-multiprocess`
-or `-j 1` to bypass them when the environment cannot start worker processes.
+The automatic thresholds are performance heuristics. Use `-M` or `-j 1` to
+bypass them when the environment cannot start worker processes.
 These options control Python workers only. Native parsers may use threads.
 
 Parallel results stay in input order. If a worker exits
